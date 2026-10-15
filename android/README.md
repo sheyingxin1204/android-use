@@ -12,7 +12,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_android.ps1
 
 The installer creates an isolated virtualenv under `~/.local/share/android-use/venv`, builds the widget, stages a Windows-specific package and installs the plugin with the actual Codex CLI. `-CodexPath` can select the desktop application's bundled executable when the command on PATH is missing or stale. The Windows package launches through PowerShell and does not require Git Bash or WSL.
 
-Only ignored local installation metadata records machine paths; source and distributable manifests contain none. Reconnect the chat after installation. Until the new tools load, use `scripts/android_mcp.ps1 --tool pua_setup --arguments '{"action":"status"}'` from PowerShell 7, or call the Python runtime from a UTF-8 client.
+Only ignored local installation metadata records machine paths; source and distributable manifests contain none. Restart the Codex desktop app after installing or changing this local plugin, then test it in a new chat. An existing chat can retain its earlier MCP tool list; mentioning the plugin does not prove that its tools loaded. Until the new tools load, use `scripts/android_mcp.ps1 --tool pua_setup --arguments '{"action":"status"}'` from PowerShell 7, or call the Python runtime from a UTF-8 client.
 
 ## Install on macOS
 
@@ -81,6 +81,8 @@ Implementation sources: [Android ADB](https://developer.android.com/tools/adb), 
 ## Continuous preview
 
 When `scrcpy` and `ffmpeg` are installed, preview uses scrcpy's device H.264 encoder and a bounded host JPEG decoder. On macOS install the optional video dependencies with `brew install scrcpy ffmpeg`. The server JAR must match the installed scrcpy executable; the plugin discovers Homebrew's paired files and does not bundle either binary. It disables audio and scrcpy input control; UI Automator continues to handle phone actions.
+
+On Windows, obtain scrcpy from [Genymobile's official releases](https://github.com/Genymobile/scrcpy/releases) and FFmpeg from a [Windows build linked by FFmpeg](https://ffmpeg.org/download.html). Keep the matching `scrcpy-server` next to `scrcpy.exe`. Put both executables on PATH, set `ANDROID_USE_SCRCPY` / `ANDROID_USE_FFMPEG`, or store their absolute paths in the local `~/.local/share/android-use/runtime.json` fields `scrcpy` and `ffmpeg`. `ANDROID_USE_HOME` changes that directory. Explicit environment settings take priority, followed by valid local configuration and then PATH. Reinstallation preserves local video settings. No binaries or machine paths are distributed in the plugin. Restart the preview connection after changing video dependencies.
 
 Android widget polling runs at up to 20 requests/second (50 ms), requesting only the latest frame. Video preview is scaled to a maximum 1600-pixel edge; phone operations retain native display coordinates. Actual display rate depends on the phone, decoding and MCP transport. No local HTTP server or network exposure is required by the installed plugin. If video capture is unavailable, preview falls back to UI Automator JPEG, then ADB PNG. Closing the widget expires the capture lease; pause stops capture, and only this stream's processes/forward/JAR are cleaned up. Lock state is checked throughout streaming, and authentication pause discards buffered pixels.
 

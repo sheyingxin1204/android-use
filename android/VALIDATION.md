@@ -35,6 +35,14 @@ No scrcpy or FFmpeg installation was used in this run. The exercised preview tra
 
 The native Codex MCP Apps host has not been reloaded in this active chat. Plugin registration, resource loading and real-device frame delivery passed; native in-app panel display must be checked after reconnecting the chat. The browser preview harness, if used, is not equivalent to native-host acceptance.
 
+### Continuous video follow-up
+
+The browser initially used screenshot fallback because neither scrcpy nor FFmpeg was present. Official scrcpy 5.0.1 and the FFmpeg-linked Gyan FFmpeg 9.0.2 Windows release were subsequently downloaded into isolated local tooling; their published SHA256 digests matched. The runtime now discovers optional video tool paths from local `runtime.json`, avoiding reliance on the environment inherited by an already-running Codex process. The Windows installer preserves that local configuration when updating ADB settings.
+
+The live MCP frame response then reported `transport=scrcpy`, actual pixels and the real phone viewport. The device log confirmed its H.264 encoder started. During the follow-up the phone disappeared from both `adb devices` and Windows' present Android/USB device inventory. Video capture consequently stopped and preview became unavailable. Stable rendered FPS and end-to-end latency have not yet been accepted; dependency detection and initial encoded-video delivery are the verified scope.
+
+The installed/enabled local plugin was absent from this chat's MCP startup list, which predated installation. No Android MCP startup failure was recorded. Local plugin changes require restarting the desktop application and checking the loaded tools again, following [OpenAI's local-plugin instructions](https://developers.openai.com/plugins/build/plugins). Merely mentioning a plugin in an existing chat does not verify that its tools or native panel are loaded.
+
 ### Automated checks
 
 - Android Python suite: 62 tests passed, including real Windows cross-process locks, pipe readiness/EOF, interactive PowerShell MCP, UTF-8/quoted arguments, package isolation and narrow Android 17 fallback behavior.

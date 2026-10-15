@@ -166,8 +166,19 @@ if ($taskInstalledMcp.mcpServers.android_use.command -ne 'powershell.exe' -or
     $taskInstalledMcp.mcpServers.android_use.args[-1] -ne '${PLUGIN_ROOT}/scripts/android_mcp.ps1') {
     throw 'Codex installed an Android Use package without the Windows launcher.'
 }
-$taskRuntimeJson = @{ adb = $taskAdb } | ConvertTo-Json
-[IO.File]::WriteAllText((Join-Path $taskAndroidHome 'runtime.json'), $taskRuntimeJson + "`n", $taskUtf8)
+$taskRuntimePath = Join-Path $taskAndroidHome 'runtime.json'
+$taskRuntime = [pscustomobject] @{ adb = $taskAdb }
+if (Test-Path -LiteralPath $taskRuntimePath -PathType Leaf) {
+    try {
+        $taskPreviousRuntime = [IO.File]::ReadAllText($taskRuntimePath, $taskUtf8) | ConvertFrom-Json
+        if ($taskPreviousRuntime -is [pscustomobject]) { $taskRuntime = $taskPreviousRuntime }
+    } catch {
+        Write-Warning 'Replacing unreadable local runtime configuration.'
+    }
+}
+$taskRuntime | Add-Member -NotePropertyName adb -NotePropertyValue $taskAdb -Force
+$taskRuntimeJson = $taskRuntime | ConvertTo-Json -Depth 20
+[IO.File]::WriteAllText($taskRuntimePath, $taskRuntimeJson + "`n", $taskUtf8)
 [IO.File]::WriteAllText((Join-Path $taskAndroidHome 'installation.json'), ($taskInstallation | ConvertTo-Json -Depth 20) + "`n", $taskUtf8)
 Write-Host "Android Use installed at $taskInstalledRoot"
-Write-Host 'Reconnect this chat to load the Android Use tools, skills and screen widget.'
+Write-Host 'Restart Codex desktop, then test Android Use in a new chat to load its tools and screen widget.'

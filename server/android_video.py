@@ -1,6 +1,7 @@
 """Read-only scrcpy H.264 capture, decoded to latest-frame MJPEG on the host."""
 import os
 import io
+import json
 from pathlib import Path
 import re
 import secrets
@@ -15,7 +16,15 @@ from platform_runtime import WINDOWS, pipe_ready, subprocess_options
 
 def executable(name):
     override=os.environ.get('ANDROID_USE_'+name.upper())
-    if override:return override if Path(override).is_file() else None
+    if override is not None:return override if override and Path(override).is_file() else None
+    home=Path(os.environ.get('ANDROID_USE_HOME') or str(Path.home()/'.local/share/android-use')).expanduser()
+    try:
+        config=json.loads((home/'runtime.json').read_text(encoding='utf-8-sig'))
+        configured=config.get(name) if isinstance(config,dict) and name in ('scrcpy','ffmpeg') else None
+        if isinstance(configured,str):
+            path=Path(configured)
+            if path.is_absolute() and path.is_file():return str(path)
+    except (OSError,ValueError):pass
     return shutil.which(name) or next((str(p/name) for p in (Path('/opt/homebrew/bin'),Path('/usr/local/bin')) if (p/name).is_file()),None)
 
 
