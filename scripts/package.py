@@ -18,7 +18,9 @@ TOOLING_FILES=('package.json','package-lock.json','forward.mjs','screen-stream.m
 
 def package_files(source_package=False):
     """Local docs, evals, experiments and dependency installs are never shipped."""
-    sources=[ROOT/name for name in FILES]+[ROOT/'android/README.md']
+    # The fork's root README links these Android documents; keep installed
+    # documentation links complete without shipping the Android runtime.
+    sources=[ROOT/name for name in FILES]+[ROOT/'android'/name for name in ('README.md','VALIDATION.md','THIRD_PARTY_NOTICES.md')]
     for dirname in DIRS+(SOURCE_DIRS if source_package else ()):
         sources.extend((ROOT/dirname).rglob('*'))
     if source_package:

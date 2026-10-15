@@ -81,7 +81,10 @@ with Path(sys.argv[2]).open('a') as stream:
             ffmpeg=Path(directory)/'ffmpeg.exe';ffmpeg.touch()
             with patch.dict(os.environ,{'ANDROID_USE_SCRCPY':str(scrcpy),'ANDROID_USE_FFMPEG':str(ffmpeg)},clear=True), \
                  patch('android_video.subprocess.check_output',return_value='scrcpy 3.3.4 <https://github.com/Genymobile/scrcpy>\n'):
-                self.assertEqual(dependencies(),(str(jar),'3.3.4',str(ffmpeg)))
+                actual=dependencies()
+                self.assertTrue(Path(actual[0]).samefile(jar))
+                self.assertEqual(actual[1],'3.3.4')
+                self.assertTrue(Path(actual[2]).samefile(ffmpeg))
 
     def test_home_override_and_utf8_widget_work_in_fresh_stdio_server(self):
         with tempfile.TemporaryDirectory() as directory:
