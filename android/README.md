@@ -2,6 +2,18 @@
 
 Android companion plugin for this repository. Uses ADB for device connections and UI Automator for native UI actions; shares the existing MCP response utilities and screen widget. iPhone registration and settings remain independent.
 
+## Install on Windows
+
+Install Python 3.10+, Node.js/npm, Google Android Platform Tools and Codex desktop, then run from the source checkout:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install_android.ps1
+```
+
+The installer creates an isolated virtualenv under `~/.local/share/android-use/venv`, builds the widget, stages a Windows-specific package and installs the plugin with the actual Codex CLI. `-CodexPath` can select the desktop application's bundled executable when the command on PATH is missing or stale. The Windows package launches through PowerShell and does not require Git Bash or WSL.
+
+Only ignored local installation metadata records machine paths; source and distributable manifests contain none. Reconnect the chat after installation. Until the new tools load, use `scripts/android_mcp.ps1 --tool pua_setup --arguments '{"action":"status"}'` from PowerShell 7, or call the Python runtime from a UTF-8 client.
+
 ## Install on macOS
 
 From the repository root:
@@ -38,7 +50,9 @@ The native widget uses the same frame/cursor/pause protocol as iPhone Use. With 
 - Lists use explicit Android row selectors, bounded pages and conservative deduplication. They never claim complete business coverage automatically.
 - Rotated screenshots reject mismatched display dimensions; hardware rotation and other manufacturers still need validation.
 - Native Codex MCP Apps preview was verified after installation with Xiaohongshu launch, scrolling and continued frame updates.
-- Windows support, automatic wireless onboarding, custom editor input, and exhaustive vendor testing remain future work. This is a usable first Android release, not a claim of complete maturity parity.
+- This fork adds Windows startup, locking, ADB discovery and preview support. See `VALIDATION.md` in the source checkout for observed results; installation or emulator success alone does not prove USB real-device acceptance.
+- Automatic wireless onboarding, custom editor input, and exhaustive vendor testing remain outside this change.
+- On Android 17, only the specific `deviceInfo` error `ApplicationSharedMemory not initialized` receives a read-only metadata fallback. It cross-checks UI hierarchy rotation, ADB display size and the resumed activity. All other metadata errors continue to stop the operation.
 
 ## Validation
 

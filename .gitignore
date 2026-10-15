@@ -18,6 +18,12 @@ config.local.json
 posthog.local.json
 *.jsonl
 
+# Rebuilt from ui/; installers build and package this locally.
+/assets/phone-screen.html
+/android-use-local/
+/.venv/
+/venv/
+
 # Local experiments are excluded from Git and release packages.
 /plugins/
 

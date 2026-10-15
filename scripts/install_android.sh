@@ -10,6 +10,8 @@ if ! command -v adb >/dev/null 2>&1 && [ ! -x "$task_android_home/platform-tools
   curl -fL --connect-timeout 20 --max-time 180 https://dl.google.com/android/repository/platform-tools-latest-darwin.zip -o "$task_android_home/platform-tools.zip"
   unzip -q -o "$task_android_home/platform-tools.zip" -d "$task_android_home"
 fi
+npm ci --prefix "$task_root/ui" --no-audit --no-fund
+npm run build --prefix "$task_root/ui"
 python3 "$task_root/scripts/package_android.py"
 codex plugin marketplace add "$task_root/dist/android-marketplace" --json
 codex plugin add android-use@android-use-local --json > "$task_android_home/installation.json"

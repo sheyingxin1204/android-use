@@ -1,27 +1,51 @@
 # Android validation
 
-Tested on macOS with a Samsung SM-G9500, Android 9 / API 28, USB, native display 1440×2960. Optional video dependencies: scrcpy 5.0.1 and FFmpeg 9.0.2.
+## Windows fork
 
-## Real-device acceptance
+Verified on 2026-10-15 with Windows x64, Python 3.13, Node.js 26.11.1, Google ADB 36.0.2 and an OPPO PLB110 running Android 17. The phone was connected through USB, authorized, and explicitly selected while a MuMu emulator was also online. Native display: 1256 x 2760. Device serials and local paths remain in ignored local state.
 
-- Setup, service reuse, READY, Settings launch, Chinese search with exact readback, selectors, batch navigation, four-row collection, swipe-anchor verification and home navigation passed.
-- Mixed Chinese, English and emoji passed exact RPC readback. Samsung Settings capped a longer query at 100 characters; `input_mismatch` stopped submission. This is a tested app field limit, not successful unrestricted long-text validation.
-- Removing only the test client's ADB forward was recovered by READY using the existing service worker, with no phone action replay.
-- Pause cleared cached pixels. Resume restored preview. Owned video processes and forwards were cleaned up on capture shutdown.
-- Codex loaded installed 0.1.6 and displayed the native MCP Apps panel. Xiaohongshu launch and an upward swipe were verified; panel screenshots showed the changed feed.
-- Eight native-panel samples across 17.6 seconds stayed Live. Producer sequence advanced from 1181 to 1311; sampled capture age was 60–863 ms. These are freshness observations, not end-to-end latency or rendered FPS measurements.
+### Installation and MCP
 
-## Transport regression evidence
+- The Windows installer selected a working Codex desktop executable, created/reused the isolated Python virtualenv, built/staged the Android plugin, registered its local marketplace and installed `android-use@android-use-local`.
+- Critical installed runtime, launcher, manifest and widget files were compared by SHA256 with the staged package.
+- An official TypeScript MCP client connected through the installed PowerShell launcher, initialized MCP, listed all 19 tools, and read the Android MCP Apps resource.
+- Startup and READY succeeded on the selected USB device. Android 17's specific `ApplicationSharedMemory not initialized` metadata error was reproduced first, then resolved by the guarded read-only fallback. UI hierarchy, display dimensions and resumed package were checked; metadata failures are not treated as successful actions.
 
-- A long-lived `adb shell` child inherited MCP stdin and consumed JSON-RPC requests. The same official MCP SDK probe timed out before the fix and passed after assigning the child `DEVNULL` stdin. A hardware-free child-process regression preserves the parent's pending request bytes.
-- A 30-second real-phone SDK run completed 585 calls and 237 frames (p95 RPC 1 ms, max 2 ms). This measures local MCP responses, not display latency.
-- Static video can stop producing changed frames. A fresh UI Automator screenshot after one idle second proves current pixels; lock checks run before and after capture. A separate 30-second static-screen run had zero unavailable responses after its first frame.
-- Browser development preview uses the production widget and official MCP client/stdio server through a loopback adapter. It is source-only and is excluded from both installed plugins.
+### Project App acceptance
 
-## Automated checks
+The local Flutter project's current debug APK was rebuilt with its existing local environment configuration and installed with `adb install -r`, preserving app data. Its installed package was verified and launched through Android Use.
 
-PR preparation passed 455 Python tests (including 43 Android tests), 40 widget tests, TypeScript/build checks and both package validators. Android package tests start its isolated stdio runtime without iPhone service modules and read its widget resource. All six extracted protocol helpers retain the original function ASTs. Device-switch cleanup and service-owner handoff have regression coverage. PR #18 review regressions cover indexed postconditions/list selectors, unique scroll anchors and stop/start handoff. The 12 new Python regression cases expose failures against the pre-fix runtime and pass after the fixes. Upstream 0.3.10 is integrated; widget coverage includes Android startup, stale capture and replacement-stream loading.
+The installed MCP runtime passed these checks with UI postconditions:
 
-## Limits
+- Return from the city chooser to the App home.
+- Launch the project App and confirm its foreground package.
+- Open local merchants from the home entry.
+- Open the nearby-merchant map and verify the destination label.
+- Use Android system Back to return to the merchant list.
+- Scroll the list once; a uniquely selected Flutter semantic heading moved to a different rectangle, proving actual UI movement rather than only command acceptance.
+- Return to the App home and capture the resulting screen.
 
-Physical rotation, fold/unfold, wireless pairing, other manufacturers, custom editors and long-duration stability remain unverified. Widget tests cover arbitrary frame proportions and stale gesture geometry. Tests run without real hardware; `scripts/smoke_android.py --exercise-settings` explicitly opts into phone navigation.
+Screenshots and the structured run report are stored only in ignored local `outputs/`. No credentials, device serials, merchant content or screenshots were added to Git.
+
+### Preview evidence
+
+A 10-second read-only check through the installed MCP runtime made 75 frame requests, received 69 responses carrying actual JPEG pixels and observed zero unavailable responses after the first frame. This is a transport observation, not rendered FPS or end-to-end display latency. Pause removed cached pixels; resume was accepted.
+
+No scrcpy or FFmpeg installation was used in this run. The exercised preview transport was the JPEG/PNG screenshot fallback, not continuous H.264 video.
+
+The native Codex MCP Apps host has not been reloaded in this active chat. Plugin registration, resource loading and real-device frame delivery passed; native in-app panel display must be checked after reconnecting the chat. The browser preview harness, if used, is not equivalent to native-host acceptance.
+
+### Automated checks
+
+- Android Python suite: 62 tests passed, including real Windows cross-process locks, pipe readiness/EOF, interactive PowerShell MCP, UTF-8/quoted arguments, package isolation and narrow Android 17 fallback behavior.
+- Shared ScreenHub suite: 18 tests passed on Windows.
+- Widget suite: 58 tests passed; TypeScript and widget build passed.
+- Windows package validation and `git diff --check` passed.
+
+### Limits
+
+This is initial driver and App-navigation acceptance. App text entry, login, payments, permission grant/deny flows, physical rotation/folding, Windows clipboard integration, scrcpy video, wireless pairing and long-duration stability were not accepted in this run. macOS/iOS execution was not available on this host.
+
+## Inherited upstream macOS evidence
+
+The upstream Android branch reports Samsung SM-G9500 / Android 9 / USB validation, including Chinese input, selector actions, list collection and native Codex panel preview. Those reports belong to the upstream authors and were not independently repeated here. See the [upstream Android PR](https://github.com/zhongerxin/iPhone-use/pull/18).

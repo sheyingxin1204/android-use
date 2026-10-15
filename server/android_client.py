@@ -11,13 +11,20 @@ import shutil
 import shlex
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from phone_protocol import PhoneError as AndroidError
+from platform_runtime import WINDOWS, subprocess_options
 
 
 def adb_path():
+    name = 'adb.exe' if WINDOWS else 'adb'
+    sdk_roots = [os.environ.get('ANDROID_HOME'), os.environ.get('ANDROID_SDK_ROOT'),
+                 str(Path.home()/'Library/Android/sdk')]
+    if os.environ.get('LOCALAPPDATA'):
+        sdk_roots.append(str(Path(os.environ['LOCALAPPDATA'])/'Android/Sdk'))
     candidates = [os.environ.get('ANDROID_USE_ADB'), shutil.which('adb'),
-                  str(Path(os.environ.get('ANDROID_USE_HOME',str(Path.home()/'.local/share/android-use')))/'platform-tools/adb'),
-                  str(Path.home()/'Library/Android/sdk/platform-tools/adb')]
+                  str(Path(os.environ.get('ANDROID_USE_HOME',str(Path.home()/'.local/share/android-use')))/'platform-tools'/name)]
+    candidates.extend(str(Path(root)/'platform-tools'/name) for root in sdk_roots if root)
     return next((p for p in candidates if p and Path(p).is_file()), None)
 
 
@@ -37,14 +44,14 @@ class AndroidClient:
             args = ['shell', shlex.join(args[1:])]
         command = [self.adb] + (['-s', self.serial] if device else []) + args
         try:
-            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, **subprocess_options())
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise AndroidError('adb_unreachable', 'ADB request failed. Inspect current state before any retry.', uncertain=mutation) from exc
         if result.returncode:
             # Never echo the command: it may carry user input or pairing codes.
-            raise AndroidError('adb_failed', result.stderr.decode(errors='replace')[:500], uncertain=mutation)
+            raise AndroidError('adb_failed', result.stderr.decode('utf-8',errors='replace')[:500], uncertain=mutation)
         if mutation: self.mutations += 1
-        return result.stdout if binary else result.stdout.decode(errors='replace').strip()
+        return result.stdout if binary else result.stdout.decode('utf-8',errors='replace').strip()
 
     def devices(self):
         output = self.command(['devices', '-l'], device=False)
@@ -84,6 +91,12 @@ class AndroidClient:
                 raise ValueError('Invalid response')
             result = json.loads(raw)
             if 'error' in result:
+                # Android 17's framework can reject getDisplaySizeDp while
+                # accessibility and input remain healthy. Restrict the fallback
+                # to this exact read-only metadata defect, never action errors.
+                error=json.dumps(result['error'],ensure_ascii=True)
+                if method=='deviceInfo' and not mutation and 'IllegalStateException' in error and 'ApplicationSharedMemory not initialized' in error:
+                    return self._metadata_from_adb(timeout)
                 raise AndroidError('automation_error', 'UI Automator rejected the request; observe before continuing.', uncertain=mutation)
             if 'result' not in result: raise ValueError('Missing result')
             if mutation:
@@ -97,6 +110,31 @@ class AndroidClient:
         finally:
             connection.close()
             self.records.append({'seconds':round(time.monotonic()-started,4), 'mutation':mutation})
+
+    def _metadata_from_adb(self, timeout=12):
+        """Read checked display/foreground metadata for the Android 17 defect."""
+        try:
+            root=ET.fromstring(self.rpc('dumpWindowHierarchy',[False,50],timeout=timeout))
+            rotation=int(root.attrib['rotation'])
+            if root.tag!='hierarchy' or rotation not in (0,1,2,3):raise ValueError()
+            sizes=re.findall(r'^\s*(Physical|Override) size:\s*(\d+)x(\d+)\s*$',self.command(['shell','wm','size']),re.M)
+            selected=next((entry for entry in reversed(sizes) if entry[0]=='Override'),sizes[-1] if sizes else None)
+            if not selected:raise ValueError()
+            width,height=map(int,selected[1:])
+            if not (1<=width<=20000 and 1<=height<=20000):raise ValueError()
+            if rotation in (1,3):width,height=height,width
+            activity=self.command(['shell','dumpsys','activity','activities'])
+            packages=[]
+            for marker in ('topResumedActivity','mResumedActivity'):
+                packages=re.findall(r'^\s*'+marker+r'\s*[=:].*?\bu\d+\s+([A-Za-z][\w]*(?:\.[A-Za-z][\w]*)*)/',activity,re.M)
+                if packages:break
+            packages=set(packages)
+            visible={node.attrib.get('package') for node in root.iter('node')}
+            if len(packages)!=1 or not packages<=visible:raise ValueError()
+            return {'currentPackageName':packages.pop(),'displayRotation':rotation,
+                    'displayWidth':width,'displayHeight':height,'metadataSource':'adb-android17'}
+        except (ValueError,TypeError,KeyError,ET.ParseError) as exc:
+            raise AndroidError('device_metadata_unavailable','Android 17 metadata fallback could not verify display geometry and foreground package; observe again after the UI settles.') from exc
 
     def locked(self):
         text = self.command(['shell','dumpsys','window','policy'])

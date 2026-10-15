@@ -13,6 +13,27 @@ jobs:
           node-version: '24'
       - run: npm ci --prefix ui --no-audit --no-fund
       - run: npm run build --prefix ui
-      - run: git diff --exit-code -- assets/phone-screen.html
       - run: python -m pip install -r android/requirements.txt
       - run: sh scripts/check.sh
+  android-windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+      IPHONE_USE_ANALYTICS: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix ui --no-audit --no-fund
+      - run: npm run build --prefix ui
+      - run: npm test --prefix ui
+      - run: python -m pip install -r android/requirements.txt
+      - run: python -m unittest discover -s tests -p "test_android*.py" -v
+      - run: python -m unittest discover -s tests -p "test_screen.py" -v
+      - run: python scripts/package_android.py --platform windows --validate-only
+      - run: python scripts/package_android.py --platform windows
+      - run: python scripts/check_screen_ui.py

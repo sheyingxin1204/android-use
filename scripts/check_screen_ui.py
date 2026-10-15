@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 root=Path(__file__).resolve().parents[1]
-html=(root/'assets/phone-screen.html').read_text()
+html=(root/'assets/phone-screen.html').read_text(encoding='utf-8')
 modules=re.findall(r'<script type="module">([\s\S]*?)</script>',html)
 assert len(modules)==1,'Expected one bundled widget module'
 assert 'console.debug(' not in modules[0], 'Preview SDK must not debug-log frame payloads'
@@ -19,6 +19,6 @@ assert 'filter:blur' not in html.replace(' ',''),'Edge light must not animate un
 assert '--glow-mask' in html,'Edge light is shaped by one mask picture'
 with tempfile.TemporaryDirectory() as directory:
     script=Path(directory)/'screen.mjs'
-    script.write_text(modules[0])
+    script.write_text(modules[0],encoding='utf-8')
     subprocess.run(['node','--check',str(script)],check=True)
 subprocess.run(['node','--test',str(root/'ui/tests/widget.test.mjs')],check=True)

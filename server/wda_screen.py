@@ -8,19 +8,18 @@ from __future__ import annotations
 import atexit
 import base64
 import contextlib
-import fcntl
 import json
 import math
 import os
 from pathlib import Path
 import re
-import select
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
 import uuid
+from platform_runtime import lock_file, unlock_file, private_file, pipe_ready, subprocess_options
 
 MAX_FRAME_BYTES = 4 * 1024 * 1024
 FRAME_LEASE_SECONDS = 5
@@ -215,14 +214,16 @@ class ScreenHub:
     @contextlib.contextmanager
     def _state_transaction(self):
         descriptor = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        locked = False
         try:
-            os.fchmod(descriptor, 0o600)
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            private_file(descriptor, self._lock_path)
+            lock_file(descriptor)
+            locked = True
             state = self._read_state()
             yield state
             fd, temporary = tempfile.mkstemp(prefix=".screen-", dir=self.state_dir)
             try:
-                os.fchmod(fd, 0o600)
+                private_file(fd, temporary)
                 with os.fdopen(fd, "w") as stream:
                     json.dump(state, stream, separators=(",", ":"), allow_nan=False)
                 os.replace(temporary, self._state_path)
@@ -230,7 +231,8 @@ class ScreenHub:
                 if os.path.exists(temporary):
                     os.unlink(temporary)
         finally:
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            if locked:
+                unlock_file(descriptor)
             os.close(descriptor)
 
     def _wire(self, state, after_seq=0, last_event_id=0, include_frame=True):
@@ -427,7 +429,7 @@ class ScreenHub:
             if not target.is_file() or target.read_bytes() != source_bytes:
                 fd, temporary = tempfile.mkstemp(prefix=".screen-stream-", dir=runtime)
                 try:
-                    os.fchmod(fd, 0o600)
+                    private_file(fd, temporary)
                     with os.fdopen(fd, "wb") as stream:
                         stream.write(source_bytes)
                     os.replace(temporary, target)
@@ -466,13 +468,12 @@ class ScreenHub:
                 command = self._command()
                 if command:
                     child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                             stderr=subprocess.DEVNULL, bufsize=0)
+                                             stderr=subprocess.DEVNULL, bufsize=0, **subprocess_options())
                     with self._lock:
                         self._child = child
                     parser = MJPEGParser()
                     while self._live(stop) and child.poll() is None:
-                        ready, _, _ = select.select([child.stdout], [], [], 0.1)
-                        if not ready:
+                        if not pipe_ready(child.stdout, 0.1):
                             continue
                         chunk = os.read(child.stdout.fileno(), 65536)
                         if not chunk:

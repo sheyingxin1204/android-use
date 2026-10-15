@@ -32,10 +32,10 @@ class AndroidTests(unittest.TestCase):
     def test_service_worker_waits_for_previous_owner(self):
         # A real process owns the lock: the replacement must not even enter
         # run_worker until the previous owner has completed its cleanup.
-        import fcntl
+        from platform_runtime import lock_file, unlock_file
         with tempfile.TemporaryDirectory() as directory:
             with (Path(directory)/'service.lock').open('a') as lock:
-                fcntl.flock(lock,fcntl.LOCK_EX)
+                lock_file(lock)
                 script = """import sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
@@ -53,7 +53,7 @@ android_use.worker(root,'replacement')
                     self.assertTrue((Path(directory)/'waiting').exists())
                     with self.assertRaises(subprocess.TimeoutExpired):child.wait(timeout=.15)
                     self.assertFalse((Path(directory)/'entered').exists())
-                    fcntl.flock(lock,fcntl.LOCK_UN)
+                    unlock_file(lock)
                     self.assertEqual(child.wait(timeout=5),0)
                     self.assertTrue((Path(directory)/'entered').exists())
                 finally:

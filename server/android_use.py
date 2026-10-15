@@ -2,7 +2,6 @@
 """Android Use MCP runtime, independent of the iPhone service and configuration."""
 import argparse
 import collections
-import fcntl
 import importlib.metadata
 import json
 import os
@@ -18,13 +17,15 @@ from android_client import AndroidClient, AndroidError, adb_path
 from android_controller import AndroidController
 from android_screen import AndroidScreen
 from android_widget import android_html
+from android_clipboard import copy_png
+from platform_runtime import lock_file, subprocess_options
 # Protocol validation / response encoding are platform-neutral existing utilities.
-from phone_protocol import obj,string,num,BOOL,validate,result_content,copy_png,SCREEN_META,PROTOCOLS
+from phone_protocol import obj,string,num,BOOL,validate,result_content,SCREEN_META,PROTOCOLS
 
 VERSION='0.1.6'
 SCREEN_URI='ui://android-use/screen-0.1.6.html'
 ROOT=Path(__file__).resolve().parents[1]
-STATE=Path(os.environ.get('ANDROID_USE_STATE_DIR',str(Path.home()/'.local/share/android-use/state')))
+STATE=Path(os.environ.get('ANDROID_USE_STATE_DIR',str(Path(os.environ.get('ANDROID_USE_HOME',str(Path.home()/'.local/share/android-use')))/'state')))
 SEL=obj({**{k:string(max_length=2000) for k in ('text','text_contains','resource_id','content_desc','class_name','package')},
          **{k:BOOL for k in ('enabled','clickable','scrollable','focused','checked')},'index':num(0,29,'integer')})
 SEL['minProperties']=1
@@ -98,11 +99,11 @@ INSTRUCTIONS='Android Use controls one explicitly selected device. Read android-
 
 def save(path,data):
     temp=path.with_suffix('.'+uuid.uuid4().hex+'.tmp')
-    temp.write_text(json.dumps(data,ensure_ascii=False)); temp.chmod(0o600); temp.replace(path)
+    temp.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8'); temp.chmod(0o600); temp.replace(path)
 
 
 def read(path):
-    try: return json.loads(path.read_text())
+    try: return json.loads(path.read_text(encoding='utf-8'))
     except (OSError,ValueError): return {}
 
 
@@ -145,7 +146,7 @@ class Runtime:
             try: versions[name]=importlib.metadata.version(name)
             except importlib.metadata.PackageNotFoundError: versions[name]=None
         return {'adb':adb_path(),'dependencies':versions,'devices':self.client.devices() if self.client.adb else [],'configured':bool(self.client.serial),
-                'selected_serial':self.client.serial,'platform':'Android','host_support':'macOS; other hosts unverified'}
+                'selected_serial':self.client.serial,'platform':'Android','host_support':'Windows and macOS; Linux unverified'}
 
     def setup(self,action,serial=None,address=None,code=None,job_id=None,wait_seconds=0):
         job_path=self.state_dir/'setup-job.json'
@@ -195,7 +196,7 @@ class Runtime:
             except AndroidError: self.client.close()
         job={'id':uuid.uuid4().hex,'state':'running','started':time.time()};save(job_path,job)
         log=(self.state_dir/'setup.log').open('ab');os.chmod(log.name,0o600)
-        try: subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'--state-dir',str(self.state_dir),'--setup-worker',job['id']],stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
+        try: subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'--state-dir',str(self.state_dir),'--setup-worker',job['id']],stdin=subprocess.DEVNULL,stdout=log,stderr=log,**subprocess_options(detached=True))
         finally: log.close()
         return {'job':job,'next_step':'Poll setup status with job_id; do not start duplicate workers.'}
 
@@ -269,7 +270,7 @@ class Runtime:
             return self.screen.start()
         start=time.monotonic();error=None;token=None;mark=self.client.mutations
         with (self.state_dir/'operation.lock').open('a') as lock:
-            try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            try:lock_file(lock,blocking=False)
             except BlockingIOError:raise AndroidError('device_busy','Another Android operation is active; wait without replaying.')
             try:
                 serial=read(self.state_dir/'config.json').get('serial')
@@ -326,7 +327,7 @@ def worker(state_dir,job_id):
     # A replacement must wait for the previous owner to stop its service.
     # Otherwise the old worker can kill the service just reused by the new one.
     with (Path(state_dir)/'service.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
+        lock_file(lock)
         run_worker(state_dir,job_id)
 
 
@@ -338,7 +339,13 @@ def run_worker(state_dir,job_id):
         import uiautomator2 as u2
         d=u2.connect(read(state_dir/'config.json')['serial'])
         # Start/reuse only; no user actions through u2's retrying wrapper.
-        if not d.info:raise RuntimeError('No device info')
+        # d.info hits Android 17's getDisplaySizeDp framework defect; the raw
+        # hierarchy and our narrowly guarded metadata fallback still work.
+        if not d.jsonrpc.dumpWindowHierarchy(False,50):raise RuntimeError('No accessibility hierarchy')
+        probe=AndroidClient(read(state_dir/'config.json')['serial'])
+        try:
+            if not probe.rpc('deviceInfo'):raise RuntimeError('No device metadata')
+        finally:probe.close()
         job.update(state='complete',service={'ready':True},pid=os.getpid())
         if read(path).get('id')==job_id:save(path,job)
         # u2 registers an atexit handler that terminates the service it starts.
@@ -348,7 +355,11 @@ def run_worker(state_dir,job_id):
             time.sleep(1)
         d.stop_uiautomator(wait=False)
         job.update(state='stopped',service={'ready':False})
-    except Exception as exc:job.update(state='failed',error=type(exc).__name__,next_step='Read setup.log, check USB authorization and installed dependencies.')
+    except Exception as exc:
+        reason=exc.code if isinstance(exc,AndroidError) else type(exc).__name__
+        if 'ApplicationSharedMemory not initialized' in str(exc):reason='Android 17: ApplicationSharedMemory not initialized'
+        print('Android Use startup failed: '+reason,file=sys.stderr,flush=True)
+        job.update(state='failed',error=type(exc).__name__,diagnostic=reason,next_step='Read setup.log, check USB authorization and installed dependencies.')
     if read(path).get('id')==job_id:save(path,job)
 
 
@@ -393,7 +404,7 @@ def serve(runtime):
                 elif method=='resources/list':result={'resources':[{'uri':SCREEN_URI,'name':'Android Screen','mimeType':'text/html;profile=mcp-app','_meta':SCREEN_META}]}
                 elif method=='resources/read':
                     if params.get('uri')!=SCREEN_URI:raise ValueError()
-                    html=android_html((ROOT/'assets/phone-screen.html').read_text())
+                    html=android_html((ROOT/'assets/phone-screen.html').read_text(encoding='utf-8'))
                     result={'contents':[{'uri':SCREEN_URI,'mimeType':'text/html;profile=mcp-app','text':html,'_meta':SCREEN_META}]}
                 elif method=='tools/call':
                     if params.get('name') not in ('pua_screen_frame','pua_screen','pua_screen_action'):
@@ -408,6 +419,8 @@ def serve(runtime):
 
 
 def main():
+    for stream in (sys.stdin,sys.stdout,sys.stderr):
+        if hasattr(stream,'reconfigure'):stream.reconfigure(encoding='utf-8')
     parser=argparse.ArgumentParser();parser.add_argument('--state-dir');parser.add_argument('--setup-worker');parser.add_argument('--tool');parser.add_argument('--arguments',default='{}');args=parser.parse_args()
     if args.setup_worker:worker(args.state_dir,args.setup_worker);return 0
     runtime=Runtime(args.state_dir)

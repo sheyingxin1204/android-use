@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 task_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+npm ci --prefix "$task_root/ui" --no-audit --no-fund
+npm run build --prefix "$task_root/ui"
 python3 "$task_root/scripts/package.py" --stage-only
 codex plugin marketplace add "$task_root" --json
 task_installation=$(codex plugin add iphone-use@iphone-use-local --json)

@@ -125,7 +125,9 @@ class ScreenHubTests(unittest.TestCase):
     def test_hidden_widget_lease_stops_only_its_owned_child_and_preserves_last_frame(self):
         unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         try:
-            with patch("wda_screen.FRAME_LEASE_SECONDS", .2), patch.object(self.hub, "_command", return_value=self.pipe_command(jpeg())):
+            # Windows process startup can exceed the deliberately short POSIX lease.
+            lease = .8 if os.name == 'nt' else .2
+            with patch("wda_screen.FRAME_LEASE_SECONDS", lease), patch.object(self.hub, "_command", return_value=self.pipe_command(jpeg())):
                 self.hub.frame()
                 eventually(lambda: self.hub._child is not None and self.hub._frame is not None)
                 child = self.hub._child
@@ -249,8 +251,9 @@ class ScreenHubTests(unittest.TestCase):
             encoded = (self.directory / "screen-state.json").read_text()
             self.assertNotIn("secret", encoded)
             self.assertNotIn("data", encoded)
-            self.assertEqual(os.stat(self.directory / "screen-state.json").st_mode & 0o777, 0o600)
-            self.assertEqual(os.stat(self.directory / ".screen-state.lock").st_mode & 0o777, 0o600)
+            if os.name != 'nt':
+                self.assertEqual(os.stat(self.directory / "screen-state.json").st_mode & 0o777, 0o600)
+                self.assertEqual(os.stat(self.directory / ".screen-state.lock").st_mode & 0o777, 0o600)
             with patch.object(ScreenHub, "_now", return_value=111_000):
                 self.assertEqual(other.start()["events"], [])
                 self.hub.begin("operation")
@@ -314,7 +317,8 @@ class ScreenHubTests(unittest.TestCase):
             self.assertEqual(command[-2:], ["TEST-DEVICE-1234", "9100"])
             self.assertEqual(Path(command[1]).read_bytes(), (ROOT / "tooling/screen-stream.mjs").read_bytes())
             self.assertNotIn("secret", Path(command[1]).read_text())
-            self.assertEqual(os.stat(command[1]).st_mode & 0o777, 0o600)
+            if os.name != 'nt':
+                self.assertEqual(os.stat(command[1]).st_mode & 0o777, 0o600)
         (self.directory / "config.json").write_text('{"udid":"TEST-DEVICE-1234", "mjpeg_device_port":"http://remote"}')
         self.assertIsNone(self.hub._command())
 

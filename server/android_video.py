@@ -4,15 +4,18 @@ import io
 from pathlib import Path
 import re
 import secrets
-import select
 import shutil
 import socket
 import subprocess
+import threading
 import time
 from wda_screen import MJPEGParser
+from platform_runtime import WINDOWS, pipe_ready, subprocess_options
 
 
 def executable(name):
+    override=os.environ.get('ANDROID_USE_'+name.upper())
+    if override:return override if Path(override).is_file() else None
     return shutil.which(name) or next((str(p/name) for p in (Path('/opt/homebrew/bin'),Path('/usr/local/bin')) if (p/name).is_file()),None)
 
 
@@ -20,11 +23,28 @@ def dependencies():
     scrcpy,ffmpeg=executable('scrcpy'),executable('ffmpeg')
     if not scrcpy or not ffmpeg:return None
     binary=Path(scrcpy).resolve()
-    jar=binary.parent.parent/'share/scrcpy/scrcpy-server'
-    if not jar.is_file():return None
-    version=subprocess.check_output([scrcpy,'--version'],timeout=5,text=True).splitlines()[0]
+    override=os.environ.get('ANDROID_USE_SCRCPY_SERVER')
+    jars=[Path(override)] if override else [binary.parent/'scrcpy-server',binary.parent/'scrcpy-server.jar',binary.parent.parent/'share/scrcpy/scrcpy-server']
+    jar=next((path for path in jars if path.is_file()),None)
+    if not jar:return None
+    lines=subprocess.check_output([scrcpy,'--version'],stdin=subprocess.DEVNULL,timeout=5,text=True,encoding='utf-8',**subprocess_options()).splitlines()
+    if not lines:return None
+    version=lines[0]
     match=re.search(r'scrcpy ([0-9]+\.[0-9]+(?:\.[0-9]+)?)',version)
     return (str(jar),match[1],ffmpeg) if match else None
+
+
+def _feed_decoder(connection,stream):
+    """Windows cannot pass a Winsock handle as a subprocess stdin file."""
+    try:
+        while True:
+            chunk=connection.recv(65536)
+            if not chunk:break
+            stream.write(chunk);stream.flush()
+    except (OSError,ValueError):pass
+    finally:
+        try:stream.close()
+        except OSError:pass
 
 
 def idle_snapshot(screen,stop):
@@ -49,8 +69,8 @@ def capture(screen,stop):
     jar,version,ffmpeg=deps
     scid=secrets.token_hex(4);scid=f'{int(scid,16)&0x7fffffff:08x}'
     remote=f'/data/local/tmp/android-use-{scid}.jar'
-    port=None;server=None;decoder=None;connection=None
-    log=open(screen.state_dir/'video.log','w')
+    port=None;server=None;decoder=None;connection=None;feeder=None
+    log=open(screen.state_dir/'video.log','w',encoding='utf-8')
     try:
         if client.locked():screen.set_paused(True,reason='device_locked');return True
         client.command(['push',jar,remote])
@@ -61,7 +81,7 @@ def capture(screen,stop):
         import shlex
         # MCP owns stdin. An interactive adb shell otherwise consumes JSON-RPC
         # requests from that same pipe, leaving the host waiting for lost IDs.
-        server=subprocess.Popen([client.adb,'-s',client.serial,'shell',shlex.join(args)],stdin=subprocess.DEVNULL,stdout=log,stderr=log)
+        server=subprocess.Popen([client.adb,'-s',client.serial,'shell',shlex.join(args)],stdin=subprocess.DEVNULL,stdout=log,stderr=log,**subprocess_options())
         deadline=time.monotonic()+5
         while screen._live(stop) and time.monotonic()<deadline:
             try:
@@ -78,7 +98,10 @@ def capture(screen,stop):
             '-analyzeduration','0','-flags','low_delay','-threads','1','-f','h264','-i','pipe:0',
             '-an','-vf',"scale=w='if(gte(iw,ih),min(1600,iw),-2)':h='if(gte(iw,ih),-2,min(1600,ih))'",
             '-threads','2','-c:v','mjpeg','-q:v','7','-fps_mode','passthrough',
-            '-f','image2pipe','pipe:1'],stdin=connection,stdout=subprocess.PIPE,stderr=log)
+            '-f','image2pipe','pipe:1'],stdin=subprocess.PIPE if WINDOWS else connection,stdout=subprocess.PIPE,stderr=log,bufsize=0,**subprocess_options())
+        if WINDOWS:
+            feeder=threading.Thread(target=_feed_decoder,args=(connection,decoder.stdin),daemon=True,name='android-video-input')
+            feeder.start()
         parser=MJPEGParser();last_lock=0;received=False;started=time.monotonic()
         video_size=None;viewport=None;last_geometry=0;last_picture=started
         screen.transport='scrcpy'
@@ -86,7 +109,7 @@ def capture(screen,stop):
             if time.monotonic()-last_lock>.15:
                 if client.locked():screen.set_paused(True,reason='device_locked');return True
                 last_lock=time.monotonic()
-            if not select.select([decoder.stdout],[],[],.1)[0]:
+            if not pipe_ready(decoder.stdout,.1):
                 if not received and time.monotonic()-started>8:return False
                 if received and time.monotonic()-last_picture>1:
                     idle_snapshot(screen,stop)
@@ -109,11 +132,15 @@ def capture(screen,stop):
         return not screen._live(stop)
     except (OSError,ValueError,subprocess.SubprocessError):return False
     finally:
-        if connection:connection.close()
+        if connection:
+            try:connection.shutdown(socket.SHUT_RDWR)
+            except OSError:pass
+            connection.close()
         for child in (decoder,server):
             if child:
                 screen._terminate(child)
                 if child.stdout:child.stdout.close()
+        if feeder:feeder.join(timeout=1)
         if port:
             try:client.command(['forward','--remove',f'tcp:{port}'])
             except Exception:pass
