@@ -4,6 +4,8 @@
 
 源码来自 [Xiangyu-CAS/iPhone-use 的 Android 分支](https://github.com/Xiangyu-CAS/iPhone-use/tree/codex/android-use)，对应 [zhongerxin/iPhone-use PR #18](https://github.com/zhongerxin/iPhone-use/pull/18)。保留上游 Git 历史、MIT 许可证、作者归属和共享组件，iPhone 代码继续用于兼容性回归。本仓库未实现三端统一插件或鸿蒙驱动。
 
+Android Use 0.1.8 同步了 [iPhone Use 0.3.16](https://github.com/zhongerxin/iPhone-use/commit/3ce9c080534e89fab91a237bf1c53a4a7e9d80a7) 的共享预览界面。Android 继续按真机屏幕比例显示，锁屏或认证接管时清除预览画面。
+
 ## Windows 安装
 
 需要 Python 3.10+、Node.js/npm、Google Android Platform Tools 和 Codex 桌面应用。手机开启 USB 调试并授权这台电脑；不需要 root。

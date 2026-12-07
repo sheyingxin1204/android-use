@@ -16,6 +16,7 @@ WebDriverAgent/
 .env.*
 config.local.json
 posthog.local.json
+ga4.local.json
 *.jsonl
 
 # Rebuilt from ui/; installers build and package this locally.

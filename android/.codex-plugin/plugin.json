@@ -1,6 +1,6 @@
 {
   "name": "android-use",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "通过 ADB 和 UI Automator 操作真实 Android，支持中文输入、批处理、列表采集与屏幕预览。",
   "author": {
     "name": "ZHONG XIN"

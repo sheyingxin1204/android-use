@@ -90,15 +90,28 @@ with Path(sys.argv[2]).open('a') as stream:
         with tempfile.TemporaryDirectory() as directory:
             env={**os.environ,'ANDROID_USE_HOME':directory,'PYTHONUTF8':'0'}
             env.pop('ANDROID_USE_STATE_DIR',None)
-            requests=[{'jsonrpc':'2.0','id':1,'method':'initialize'},
-                      {'jsonrpc':'2.0','id':2,'method':'resources/read','params':{'uri':'ui://android-use/screen-0.1.6.html'}}]
-            done=subprocess.run([sys.executable,str(ROOT/'server/android_use.py')],
-                                input=''.join(json.dumps(value)+'\n' for value in requests),
-                                encoding='utf-8',capture_output=True,timeout=8,env=env,**subprocess_options())
-            self.assertEqual(done.returncode,0,done.stderr)
-            replies=[json.loads(line) for line in done.stdout.splitlines()]
-            self.assertEqual(replies[0]['result']['serverInfo']['name'],'android-use')
-            self.assertIn('data-platform="android"',replies[1]['result']['contents'][0]['text'])
+
+            def rpc(*requests):
+                wire=''.join(json.dumps({'jsonrpc':'2.0','id':index,**request})+'\n'
+                             for index,request in enumerate(requests,1))
+                done=subprocess.run([sys.executable,str(ROOT/'server/android_use.py')],input=wire,
+                                    encoding='utf-8',capture_output=True,timeout=8,env=env,**subprocess_options())
+                self.assertEqual(done.returncode,0,done.stderr)
+                replies=[json.loads(line) for line in done.stdout.splitlines()]
+                self.assertEqual(len(replies),len(requests),done.stdout)
+                for reply in replies:self.assertNotIn('error',reply)
+                return [reply['result'] for reply in replies]
+
+            initialized,resources=rpc({'method':'initialize'},{'method':'resources/list'})
+            server=initialized['serverInfo']
+            self.assertEqual(server['name'],'android-use')
+            [resource]=resources['resources']
+            self.assertEqual(resource['uri'],f"ui://android-use/screen-{server['version']}.html")
+            [read]=rpc({'method':'resources/read','params':{'uri':resource['uri']}})
+            [widget]=read['contents']
+            self.assertEqual(widget['uri'],resource['uri'])
+            self.assertIn('data-platform="android"',widget['text'])
+            self.assertIn('截图',widget['text'])
             self.assertTrue((Path(directory)/'state').is_dir())
 
     def test_clipboard_dib_has_native_dimensions_without_bmp_file_header(self):

@@ -22,8 +22,8 @@ from platform_runtime import lock_file, subprocess_options
 # Protocol validation / response encoding are platform-neutral existing utilities.
 from phone_protocol import obj,string,num,BOOL,validate,result_content,SCREEN_META,PROTOCOLS
 
-VERSION='0.1.7'
-SCREEN_URI='ui://android-use/screen-0.1.7.html'
+VERSION='0.1.8'
+SCREEN_URI='ui://android-use/screen-0.1.8.html'
 ROOT=Path(__file__).resolve().parents[1]
 STATE=Path(os.environ.get('ANDROID_USE_STATE_DIR',str(Path(os.environ.get('ANDROID_USE_HOME',str(Path.home()/'.local/share/android-use')))/'state')))
 SEL=obj({**{k:string(max_length=2000) for k in ('text','text_contains','resource_id','content_desc','class_name','package')},
